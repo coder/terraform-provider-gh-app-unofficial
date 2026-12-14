@@ -26,7 +26,7 @@ variable "client_id" {
 
 variable "repository_selection" {
   type        = string
-  description = "The type of repository selection for the app installation. Can be 'all' or 'selected'."
+  description = "The type of repository selection for the app installation. Can be 'all', 'selected' or 'none'."
   default     = "all"
 }
 

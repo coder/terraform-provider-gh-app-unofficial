@@ -27,6 +27,7 @@ var (
 	_ resource.ResourceWithConfigure      = &installationResource{}
 	_ resource.ResourceWithImportState    = &installationResource{}
 	_ resource.ResourceWithValidateConfig = &installationResource{}
+	_ resource.ResourceWithModifyPlan     = &installationResource{}
 )
 
 // installationResource is the resource implementation.
@@ -100,12 +101,12 @@ func (r *installationResource) Schema(_ context.Context, _ resource.SchemaReques
 				ElementType:         types.StringType,
 			},
 			"repository_selection": schema.StringAttribute{
-				MarkdownDescription: "The type of repository selection for the app installation. Either set to 'all' or 'selected'.",
+				MarkdownDescription: "The type of repository selection for the app installation. Set to 'all', 'selected' or 'none'. Use 'none' for an app that requests no repository permissions: it is installed with access to no repositories. An existing installation cannot be changed to 'none'.",
 				Computed:            true,
 				Optional:            true,
 				Default:             stringdefault.StaticString("all"),
 				Validators: []validator.String{
-					stringvalidator.OneOf("selected", "all"),
+					stringvalidator.OneOf(repositorySelectionSelected, repositorySelectionAll, repositorySelectionNone),
 				},
 			},
 			"events": schema.ListAttribute{
@@ -181,15 +182,48 @@ func (r *installationResource) ValidateConfig(ctx context.Context, req resource.
 			)
 		}
 
-	case "all":
+	case "all", repositorySelectionNone:
 		if isKnown(config.SelectedRepositories) && len(config.SelectedRepositories.Elements()) > 0 {
 			resp.Diagnostics.AddAttributeError(
 				path.Root("selected_repositories"),
 				"Invalid Selected Repositories",
-				"The selected_repositories attribute must not be set when repository_selection is 'all'.",
+				fmt.Sprintf("The selected_repositories attribute must not be set when repository_selection is '%s'.", repoSelection),
 			)
 		}
 	}
+}
+
+// ModifyPlan rejects a change of an existing installation to repository_selection 'none'. GitHub
+// accepts 'none' only when an app is installed, so the change cannot be applied.
+func (r *installationResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	// Nothing to check when the resource is created or destroyed.
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+
+	var state, plan installationResourceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	if !isKnown(plan.RepositorySelection) || plan.RepositorySelection.ValueString() != repositorySelectionNone {
+		return
+	}
+	if state.RepositorySelection.ValueString() == repositorySelectionNone {
+		return
+	}
+	// A change of target_org or client_id replaces the installation, and 'none' is valid for a new one.
+	if !plan.TargetOrg.Equal(state.TargetOrg) || !plan.ClientID.Equal(state.ClientID) {
+		return
+	}
+
+	resp.Diagnostics.AddAttributeError(
+		path.Root("repository_selection"),
+		"Unsupported Repository Selection Change",
+		fmt.Sprintf("The installation has repository_selection '%s'. GitHub cannot change an existing installation to 'none'. Uninstall the app and install it again, for example with `terraform apply -replace`.", state.RepositorySelection.ValueString()),
+	)
 }
 
 // Create creates the resource and sets the initial Terraform state.
@@ -250,6 +284,10 @@ func (r *installationResource) Create(ctx context.Context, req resource.CreateRe
 	plan.InstallationID = types.StringValue(instIDStr)
 	plan.AppSlug = types.StringValue(installation.GetAppSlug())
 	plan.RepositorySelection = types.StringValue(installation.GetRepositorySelection())
+	// GitHub reports an installation with no repositories as "selected".
+	if repoSelection == repositorySelectionNone && installation.GetRepositorySelection() != repositorySelectionAll {
+		plan.RepositorySelection = types.StringValue(repositorySelectionNone)
+	}
 	plan.Permissions = permissionsVal
 	plan.Events = eventsVal
 	plan.CreatedAt = types.StringValue(installation.GetCreatedAt().Format(time.RFC3339))
@@ -325,7 +363,6 @@ func (r *installationResource) Read(ctx context.Context, req resource.ReadReques
 	state.InstallationID = types.StringValue(instIDStr)
 	state.TargetOrg = types.StringValue(targetOrg)
 	state.AppSlug = types.StringValue(foundInstallation.GetAppSlug())
-	state.RepositorySelection = types.StringValue(foundInstallation.GetRepositorySelection())
 	state.Permissions = permissionsVal
 	state.Events = eventsVal
 	state.CreatedAt = types.StringValue(foundInstallation.GetCreatedAt().Format(time.RFC3339))
@@ -338,6 +375,8 @@ func (r *installationResource) Read(ctx context.Context, req resource.ReadReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	repoSelection, selectedReposVal := normalizeRepositorySelection(foundInstallation.GetRepositorySelection(), selectedReposVal)
+	state.RepositorySelection = types.StringValue(repoSelection)
 	state.SelectedRepositories = selectedReposVal
 
 	// Save updated state
@@ -372,6 +411,15 @@ func (r *installationResource) Update(ctx context.Context, req resource.UpdateRe
 	repoSelection := "all"
 	if isKnown(plan.RepositorySelection) {
 		repoSelection = plan.RepositorySelection.ValueString()
+	}
+
+	if repoSelection == repositorySelectionNone {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("repository_selection"),
+			"Unsupported Repository Selection Change",
+			"GitHub cannot change an existing installation to 'none'. Uninstall the app and install it again.",
+		)
+		return
 	}
 
 	opts := github.UpdateAppInstallationRepositoriesRequest{

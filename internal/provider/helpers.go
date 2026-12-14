@@ -124,6 +124,26 @@ func getSelectedRepositories(ctx context.Context, client *github.Client, enterpr
 	return selectedReposVal
 }
 
+// Values of the repository_selection attribute.
+const (
+	repositorySelectionAll      = "all"
+	repositorySelectionSelected = "selected"
+	repositorySelectionNone     = "none"
+)
+
+// normalizeRepositorySelection maps what GitHub reports for an installation to the values of the
+// repository_selection and selected_repositories attributes. GitHub accepts "none" when an app is
+// installed, but it reports such an installation as "selected" with no repositories.
+func normalizeRepositorySelection(selection string, selectedRepos types.Set) (string, types.Set) {
+	if selection == repositorySelectionNone {
+		return repositorySelectionNone, types.SetNull(types.StringType)
+	}
+	if selection == repositorySelectionSelected && !selectedRepos.IsUnknown() && len(selectedRepos.Elements()) == 0 {
+		return repositorySelectionNone, types.SetNull(types.StringType)
+	}
+	return selection, selectedRepos
+}
+
 // isKnown returns true if the attribute value is non-nil, not null, and not unknown.
 func isKnown(val attr.Value) bool {
 	return val != nil && !val.IsNull() && !val.IsUnknown()

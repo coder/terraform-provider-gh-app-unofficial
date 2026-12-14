@@ -87,7 +87,7 @@ func (d *installationsDataSource) Schema(_ context.Context, _ datasource.SchemaR
 							ElementType:         types.StringType,
 						},
 						"repository_selection": schema.StringAttribute{
-							MarkdownDescription: "The type of repository selection for the app installation.",
+							MarkdownDescription: "The type of repository selection for the app installation: 'all', 'selected', or 'none' when the installation has access to no repositories.",
 							Computed:            true,
 						},
 						"events": schema.ListAttribute{
@@ -197,6 +197,8 @@ func flattenInstallations(ctx context.Context, client *github.Client, enterprise
 			return nil
 		}
 
+		repoSelection, selectedReposVal := normalizeRepositorySelection(installation.GetRepositorySelection(), selectedReposVal)
+
 		instIDStr := strconv.FormatInt(installation.GetID(), 10)
 		compositeID := fmt.Sprintf("%s/%s", targetOrg, instIDStr)
 
@@ -206,7 +208,7 @@ func flattenInstallations(ctx context.Context, client *github.Client, enterprise
 			ClientID:             types.StringValue(installation.GetClientID()),
 			AppSlug:              types.StringValue(installation.GetAppSlug()),
 			SelectedRepositories: selectedReposVal,
-			RepositorySelection:  types.StringValue(installation.GetRepositorySelection()),
+			RepositorySelection:  types.StringValue(repoSelection),
 			Events:               eventsVal,
 			Permissions:          permissionsVal,
 			CreatedAt:            types.StringValue(installation.GetCreatedAt().Format(time.RFC3339)),
