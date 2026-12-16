@@ -41,7 +41,7 @@ variable "client_id" {
 
 variable "repository_selection" {
   type        = string
-  description = "The type of repository selection for the app installation. Can be 'all' or 'selected'."
+  description = "The type of repository selection for the app installation. Can be 'all', 'selected' or 'none'."
   default     = "all"
 }
 
@@ -77,7 +77,7 @@ output "installation" {
 
 ### Optional
 
-- `repository_selection` (String) The type of repository selection for the app installation. Either set to 'all' or 'selected'.
+- `repository_selection` (String) The type of repository selection for the app installation. Set to 'all', 'selected' or 'none'. Use 'none' for an app that requests no repository permissions: it is installed with access to no repositories. An existing installation cannot be changed to 'none'.
 - `selected_repositories` (Set of String) The list of repository names the installation has access to. Only valid and required when repository_selection is set to 'selected'.
 
 ### Read-Only

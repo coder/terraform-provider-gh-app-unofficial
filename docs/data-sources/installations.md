@@ -69,6 +69,6 @@ Read-Only:
 - `id` (String) The composite ID of the app installation in the format `<target_org>/<installation_id>`.
 - `installation_id` (String) The numeric ID of the app installation.
 - `permissions` (Map of String) The permissions for the app installation.
-- `repository_selection` (String) The type of repository selection for the app installation.
+- `repository_selection` (String) The type of repository selection for the app installation: 'all', 'selected', or 'none' when the installation has access to no repositories.
 - `selected_repositories` (Set of String) The list of repository names the installation has access to.
 - `updated_at` (String) The update timestamp of the app installation.
